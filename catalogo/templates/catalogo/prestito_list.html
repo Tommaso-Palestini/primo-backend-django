@@ -1,0 +1,42 @@
+{% extends "catalogo/base.html" %}
+
+{% block title %}Prestiti attivi - Biblioteca{% endblock %}
+
+{% block content %}
+<h1 class="mb-4">Prestiti attivi</h1>
+
+<table class="table bg-white">
+    <thead>
+        <tr>
+            <th>Copia</th>
+            <th>Libro</th>
+            <th>Utente</th>
+            <th>Prestito</th>
+            <th>Scadenza</th>
+            <th>Stato</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for prestito in prestiti %}
+        <tr class="{% if prestito.in_ritardo %}table-danger{% endif %}">
+            <td>{{ prestito.copia.codice_inventario }}</td>
+            <td>{{ prestito.copia.libro.titolo }}</td>
+            <td>{{ prestito.utente }}</td>
+            <td>{{ prestito.data_prestito|date:"d/m/Y" }}</td>
+            <td>{{ prestito.data_scadenza|date:"d/m/Y" }}</td>
+            <td>
+                {% if prestito.in_ritardo %}
+                    <span class="badge bg-danger">
+                        In ritardo di {{ prestito.giorni_ritardo }} giorni
+                    </span>
+                {% else %}
+                    <span class="badge bg-success">In corso</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="6" class="text-muted">Nessun prestito attivo.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

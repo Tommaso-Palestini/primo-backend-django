@@ -1,0 +1,51 @@
+{% extends "catalogo/base.html" %}
+
+{% block title %}{{ libro.titolo }} - Biblioteca{% endblock %}
+
+{% block content %}
+<a href="{% url 'catalogo:libro_list' %}" class="btn btn-sm btn-outline-secondary mb-3">
+    &larr; Torna al catalogo
+</a>
+
+<div class="card mb-4">
+    <div class="card-body">
+        <h1 class="card-title">{{ libro.titolo }}</h1>
+        <h5 class="text-muted">{{ libro.autore }}</h5>
+        <p class="mb-1"><strong>ISBN:</strong> {{ libro.isbn }}</p>
+        <p class="mb-1"><strong>Anno:</strong> {{ libro.anno_pubblicazione }}</p>
+        <p class="mb-1">
+            <strong>Generi:</strong>
+            {% for genere in libro.generi.all %}
+                <span class="badge bg-info text-dark">{{ genere.nome }}</span>
+            {% empty %}
+                <span class="text-muted">nessuno</span>
+            {% endfor %}
+        </p>
+        {% if libro.descrizione %}
+            <p class="mt-3">{{ libro.descrizione }}</p>
+        {% endif %}
+    </div>
+</div>
+
+<h4>Copie ({{ libro.copie_disponibili }} disponibili su {{ libro.copie_totali }})</h4>
+<table class="table bg-white">
+    <thead>
+        <tr><th>Codice</th><th>Stato</th><th>Disponibile</th></tr>
+    </thead>
+    <tbody>
+        {% for copia in copie %}
+        <tr>
+            <td>{{ copia.codice_inventario }}</td>
+            <td>{{ copia.get_stato_display }}</td>
+            <td>
+                {% if copia.disponibile %}
+                    <span class="text-success">Sì</span>
+                {% else %}
+                    <span class="text-danger">No</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}

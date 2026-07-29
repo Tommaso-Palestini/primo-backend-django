@@ -1,0 +1,59 @@
+{% extends "catalogo/base.html" %}
+
+{% block title %}Catalogo - Biblioteca{% endblock %}
+
+{% block content %}
+<h1 class="mb-4">Catalogo</h1>
+
+<form method="get" class="row g-2 mb-4">
+    <div class="col-md-6">
+        <input type="text" name="q" value="{{ query }}" class="form-control"
+               placeholder="Cerca per titolo, autore o ISBN">
+    </div>
+    <div class="col-md-4">
+        <select name="genere" class="form-select">
+            <option value="">Tutti i generi</option>
+            {% for genere in generi %}
+                <option value="{{ genere.id }}"
+                    {% if genere.id|stringformat:"s" == genere_id %}selected{% endif %}>
+                    {{ genere.nome }}
+                </option>
+            {% endfor %}
+        </select>
+    </div>
+    <div class="col-md-2">
+        <button type="submit" class="btn btn-dark w-100">Cerca</button>
+    </div>
+</form>
+
+<table class="table table-hover bg-white">
+    <thead>
+        <tr>
+            <th>Titolo</th>
+            <th>Autore</th>
+            <th>Anno</th>
+            <th>Disponibilità</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for libro in libri %}
+        <tr>
+            <td><a href="{% url 'catalogo:libro_detail' libro.pk %}">{{ libro.titolo }}</a></td>
+            <td>{{ libro.autore }}</td>
+            <td>{{ libro.anno_pubblicazione }}</td>
+            <td>
+                {% if libro.disponibile %}
+                    <span class="badge bg-success">
+                        {{ libro.copie_disponibili }} su {{ libro.copie_totali }}
+                    </span>
+                {% else %}
+                    <span class="badge bg-secondary">Non disponibile</span>
+                {% endif %}
+            </td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="4" class="text-muted">Nessun libro trovato.</td></tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% endblock %}
