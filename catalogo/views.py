@@ -1,8 +1,19 @@
 from django.db.models import Q
-from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
+from rest_framework import status, viewsets
+from rest_framework.decorators import action
+from rest_framework.response import Response
 
-from .models import Genere, Libro, Prestito
+from .models import Autore, Copia, Genere, Libro, Prestito
+from .serializers import (
+    AutoreSerializer,
+    CopiaSerializer,
+    GenereSerializer,
+    LibroDetailSerializer,
+    LibroSerializer,
+    PrestitoSerializer,
+)
 
 
 # ---------------------------------------------------------------- viste SSR
@@ -38,117 +49,83 @@ def libro_detail(request, pk):
         Libro.objects.select_related("autore").prefetch_related("generi"),
         pk=pk,
     )
-    context = {
-        "libro": libro,
-        "copie": libro.copie.all(),
-    }
-    return render(request, "catalogo/libro_detail.html", context)
+    return render(
+        request,
+        "catalogo/libro_detail.html",
+        {"libro": libro, "copie": libro.copie.all()},
+    )
 
 
 def prestito_list(request):
-    prestiti = (
-        Prestito.objects.filter(data_restituzione__isnull=True)
-        .select_related("copia__libro", "utente")
-    )
-    context = {"prestiti": prestiti}
-    return render(request, "catalogo/prestito_list.html", context)
-
-
-# ---------------------------------------------------------------- API REST
-
-def serializza_libro(libro):
-    """Trasforma un Libro in un dizionario serializzabile in JSON."""
-    return {
-        "id": libro.id,
-        "titolo": libro.titolo,
-        "isbn": libro.isbn,
-        "anno_pubblicazione": libro.anno_pubblicazione,
-        "autore": {
-            "id": libro.autore.id,
-            "nome": libro.autore.nome,
-            "cognome": libro.autore.cognome,
-        },
-        "generi": [g.nome for g in libro.generi.all()],
-        "copie_totali": libro.copie_totali(),
-        "copie_disponibili": libro.copie_disponibili(),
-        "disponibile": libro.disponibile,
-    }
-
-
-def api_libri(request):
-    """GET /api/libri/ — elenco dei libri, con filtri opzionali."""
-    if request.method != "GET":
-        return JsonResponse(
-            {"errore": "Metodo non consentito"}, status=405
-        )
-
-    libri = Libro.objects.select_related("autore").prefetch_related(
-        "generi", "copie__prestiti"
-    )
-
-    query = request.GET.get("q", "").strip()
-    if query:
-        libri = libri.filter(
-            Q(titolo__icontains=query) | Q(autore__cognome__icontains=query)
-        )
-
-    if request.GET.get("disponibili") == "true":
-        libri = [libro for libro in libri if libro.disponibile]
-
-    dati = [serializza_libro(libro) for libro in libri]
-    return JsonResponse({"count": len(dati), "results": dati})
-
-
-def api_libro_detail(request, pk):
-    """GET /api/libri/<pk>/ — dettaglio di un singolo libro."""
-    if request.method != "GET":
-        return JsonResponse(
-            {"errore": "Metodo non consentito"}, status=405
-        )
-
-    try:
-        libro = Libro.objects.select_related("autore").prefetch_related(
-            "generi", "copie__prestiti"
-        ).get(pk=pk)
-    except Libro.DoesNotExist:
-        return JsonResponse(
-            {"errore": f"Libro con id {pk} non trovato"}, status=404
-        )
-
-    dati = serializza_libro(libro)
-    dati["copie"] = [
-        {
-            "codice_inventario": copia.codice_inventario,
-            "stato": copia.get_stato_display(),
-            "disponibile": copia.disponibile,
-        }
-        for copia in libro.copie.all()
-    ]
-    return JsonResponse(dati)
-
-
-def api_prestiti_attivi(request):
-    """GET /api/prestiti/ — prestiti non ancora restituiti."""
-    if request.method != "GET":
-        return JsonResponse(
-            {"errore": "Metodo non consentito"}, status=405
-        )
-
     prestiti = Prestito.objects.filter(
         data_restituzione__isnull=True
     ).select_related("copia__libro", "utente")
+    return render(request, "catalogo/prestito_list.html", {"prestiti": prestiti})
 
-    dati = [
-        {
-            "id": p.id,
-            "copia": p.copia.codice_inventario,
-            "libro": p.copia.libro.titolo,
-            "utente": p.utente.username,
-            "data_prestito": p.data_prestito.isoformat(),
-            "data_scadenza": p.data_scadenza.isoformat(),
-            "in_ritardo": p.in_ritardo,
-            "giorni_ritardo": p.giorni_ritardo,
-        }
-        for p in prestiti
-    ]
-    return JsonResponse({"count": len(dati), "results": dati})
+
+# ------------------------------------------------------------ API REST (DRF)
+
+class AutoreViewSet(viewsets.ModelViewSet):
+    queryset = Autore.objects.prefetch_related("libri")
+    serializer_class = AutoreSerializer
+    search_fields = ["nome", "cognome", "nazionalita"]
+    ordering_fields = ["cognome", "nome"]
+
+
+class GenereViewSet(viewsets.ModelViewSet):
+    queryset = Genere.objects.all()
+    serializer_class = GenereSerializer
+    search_fields = ["nome"]
+
+
+class LibroViewSet(viewsets.ModelViewSet):
+    queryset = Libro.objects.select_related("autore").prefetch_related(
+        "generi", "copie__prestiti"
+    )
+    serializer_class = LibroSerializer
+    search_fields = ["titolo", "isbn", "autore__cognome"]
+    ordering_fields = ["titolo", "anno_pubblicazione"]
+
+    def get_serializer_class(self):
+        if self.action == "retrieve":
+            return LibroDetailSerializer
+        return LibroSerializer
+
+    @action(detail=False, methods=["get"])
+    def disponibili(self, request):
+        libri = [libro for libro in self.get_queryset() if libro.disponibile]
+        serializer = self.get_serializer(libri, many=True)
+        return Response(serializer.data)
+
+
+class CopiaViewSet(viewsets.ModelViewSet):
+    queryset = Copia.objects.select_related("libro").prefetch_related("prestiti")
+    serializer_class = CopiaSerializer
+    search_fields = ["codice_inventario", "libro__titolo"]
+
+
+class PrestitoViewSet(viewsets.ModelViewSet):
+    queryset = Prestito.objects.select_related("copia__libro", "utente")
+    serializer_class = PrestitoSerializer
+    search_fields = ["copia__codice_inventario", "utente__username"]
+
+    def perform_create(self, serializer):
+        serializer.save(utente=self.request.user)
+
+    @action(detail=False, methods=["get"])
+    def attivi(self, request):
+        prestiti = self.get_queryset().filter(data_restituzione__isnull=True)
+        serializer = self.get_serializer(prestiti, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=["post"])
+    def restituisci(self, request, pk=None):
+        prestito = self.get_object()
+        if not prestito.attivo:
+            return Response(
+                {"errore": "Questo prestito è già stato restituito."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        prestito.data_restituzione = timezone.localdate()
+        prestito.save()
+        return Response(self.get_serializer(prestito).data)
